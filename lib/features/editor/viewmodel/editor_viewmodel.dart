@@ -14,6 +14,7 @@ class EditorViewModel extends Notifier<EditorState> {
 
   final String? initialCancionId;
   static const _uuid = Uuid();
+  String _savedFingerprint = '';
 
   SongRepository get _repo => ref.read(songRepositoryProvider);
 
@@ -23,6 +24,7 @@ class EditorViewModel extends Notifier<EditorState> {
     final id = initialCancionId ?? _uuid.v4();
 
     if (initialCancionId != null) {
+      _savedFingerprint = '';
       Future.microtask(() => _cargarCancion(initialCancionId!));
       return EditorState(
         cancionId: id,
@@ -34,15 +36,70 @@ class EditorViewModel extends Notifier<EditorState> {
       );
     }
 
+    final initialSecciones = [
+      SeccionDraft(id: _uuid.v4(), etiqueta: 'Verso', tipo: TipoLinea.texto),
+    ];
+    _savedFingerprint = _computeFingerprint(
+      '',
+      initialSecciones,
+      includeChords: true,
+    );
+
     return EditorState(
       cancionId: id,
       titulo: '',
-      secciones: [
-        SeccionDraft(id: _uuid.v4(), etiqueta: 'Verso', tipo: TipoLinea.texto),
-      ],
+      secciones: initialSecciones,
       isPersistedInDb: false,
       createdAt: now,
     );
+  }
+
+  String _computeFingerprint(
+    String titulo,
+    List<SeccionDraft> secciones, {
+    required bool includeChords,
+  }) {
+    final buffer = StringBuffer()..writeln(titulo.trim());
+    for (final sec in secciones) {
+      buffer.write('${sec.etiqueta}|${sec.tipo.name}|');
+      if (sec.esInstrumental) {
+        if (includeChords && sec.lineaInstrumental != null) {
+          final chords = sec.lineaInstrumental!.acordesInstr
+              .map((a) => a.acorde.formatear())
+              .join(',');
+          buffer.writeln(chords);
+        } else {
+          buffer.writeln('instr');
+        }
+      } else {
+        buffer.writeln(sec.textoMultilinea);
+        if (includeChords) {
+          for (final linea in sec.lineasTexto) {
+            for (final p in linea.palabras) {
+              final r1 = p.ranura1?.acorde.formatear() ?? '';
+              final r2 = p.ranura2?.acorde.formatear() ?? '';
+              if (r1.isNotEmpty || r2.isNotEmpty) {
+                buffer.writeln('${linea.orden}:${p.orden}=$r1/$r2');
+              }
+            }
+          }
+        }
+      }
+    }
+    return buffer.toString();
+  }
+
+  bool _hasUnsavedChanges(
+    String titulo,
+    List<SeccionDraft> secciones, {
+    required bool isPersistedInDb,
+  }) {
+    final current = _computeFingerprint(
+      titulo,
+      secciones,
+      includeChords: !isPersistedInDb,
+    );
+    return current != _savedFingerprint;
   }
 
   Future<void> _cargarCancion(String id) async {
@@ -55,17 +112,32 @@ class EditorViewModel extends Notifier<EditorState> {
       );
       return;
     }
+    final secciones = agruparLineasEnSecciones(song.id, song.lineas, _uuid);
+    _savedFingerprint = _computeFingerprint(
+      song.titulo,
+      secciones,
+      includeChords: false,
+    );
     state = EditorState(
       cancionId: song.id,
       titulo: song.titulo,
-      secciones: agruparLineasEnSecciones(song.id, song.lineas, _uuid),
+      secciones: secciones,
       isPersistedInDb: true,
       createdAt: song.createdAt,
+      isDirty: false,
     );
   }
 
   void actualizarTitulo(String value) {
-    state = state.copyWith(titulo: value, clearError: true);
+    state = state.copyWith(
+      titulo: value,
+      isDirty: _hasUnsavedChanges(
+        value,
+        state.secciones,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
+      clearError: true,
+    );
   }
 
   void cambiarModo({required bool modoAcordes}) {
@@ -95,7 +167,15 @@ class EditorViewModel extends Notifier<EditorState> {
         else
           sec,
     ];
-    state = state.copyWith(secciones: updated, clearError: true);
+    state = state.copyWith(
+      secciones: updated,
+      isDirty: _hasUnsavedChanges(
+        state.titulo,
+        updated,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
+      clearError: true,
+    );
   }
 
   void agregarSeccion({required String etiqueta, required TipoLinea tipo}) {
@@ -114,8 +194,14 @@ class EditorViewModel extends Notifier<EditorState> {
             )
           : null,
     );
+    final updated = [...state.secciones, nueva];
     state = state.copyWith(
-      secciones: [...state.secciones, nueva],
+      secciones: updated,
+      isDirty: _hasUnsavedChanges(
+        state.titulo,
+        updated,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
       clearError: true,
     );
   }
@@ -125,6 +211,11 @@ class EditorViewModel extends Notifier<EditorState> {
     final remaining = state.secciones.where((s) => s.id != seccionId).toList();
     state = state.copyWith(
       secciones: remaining,
+      isDirty: _hasUnsavedChanges(
+        state.titulo,
+        remaining,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
       clearPalabraActiva: true,
       clearLineaInstrActiva: true,
       keyboardVisible: false,
@@ -231,7 +322,14 @@ class EditorViewModel extends Notifier<EditorState> {
           ),
     ];
 
-    state = state.copyWith(secciones: updatedSecciones);
+    state = state.copyWith(
+      secciones: updatedSecciones,
+      isDirty: _hasUnsavedChanges(
+        state.titulo,
+        updatedSecciones,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
+    );
 
     if (state.isPersistedInDb) {
       await _repo.upsertRanuraAcorde(
@@ -287,6 +385,11 @@ class EditorViewModel extends Notifier<EditorState> {
     state = state.copyWith(
       secciones: updatedSecciones,
       acordeInstrActivoIdx: nextSelectedIdx,
+      isDirty: _hasUnsavedChanges(
+        state.titulo,
+        updatedSecciones,
+        isPersistedInDb: state.isPersistedInDb,
+      ),
     );
 
     if (state.isPersistedInDb && updatedInstr != null) {
@@ -333,7 +436,14 @@ class EditorViewModel extends Notifier<EditorState> {
             ),
       ];
 
-      state = state.copyWith(secciones: updatedSecciones);
+      state = state.copyWith(
+        secciones: updatedSecciones,
+        isDirty: _hasUnsavedChanges(
+          state.titulo,
+          updatedSecciones,
+          isPersistedInDb: state.isPersistedInDb,
+        ),
+      );
 
       if (state.isPersistedInDb) {
         await _repo.deleteRanuraAcorde(
@@ -389,6 +499,11 @@ class EditorViewModel extends Notifier<EditorState> {
         secciones: updatedSecciones,
         acordeInstrActivoIdx: nextIdx,
         clearAcordeInstrIdx: nextIdx == null,
+        isDirty: _hasUnsavedChanges(
+          state.titulo,
+          updatedSecciones,
+          isPersistedInDb: state.isPersistedInDb,
+        ),
       );
 
       if (state.isPersistedInDb && updatedInstr != null) {
@@ -446,7 +561,16 @@ class EditorViewModel extends Notifier<EditorState> {
     await _repo.guardarCancion(cancion);
     if (!ref.mounted) return true;
 
-    state = state.copyWith(isSaving: false, isPersistedInDb: true);
+    _savedFingerprint = _computeFingerprint(
+      tituloLimpio,
+      state.secciones,
+      includeChords: false,
+    );
+    state = state.copyWith(
+      isSaving: false,
+      isPersistedInDb: true,
+      isDirty: false,
+    );
     return true;
   }
 

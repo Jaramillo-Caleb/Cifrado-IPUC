@@ -8,6 +8,8 @@ import '../viewmodel/editor_state.dart';
 import '../viewmodel/editor_viewmodel.dart';
 import 'widgets/teclado_acordes_widget.dart';
 
+enum _ExitAction { discard, keepEditing, save }
+
 class EditorDualPage extends ConsumerStatefulWidget {
   const EditorDualPage({super.key, this.cancionId});
 
@@ -21,6 +23,7 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
   final TextEditingController _tituloCtrl = TextEditingController();
   final Map<String, TextEditingController> _sectionCtrls = {};
   bool _controllersSeeded = false;
+  bool _isConfirmingExit = false;
 
   @override
   void dispose() {
@@ -58,6 +61,61 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
     vm.cambiarModo(modoAcordes: toAcordes);
   }
 
+  Future<void> _handleUnsavedExit(
+    BuildContext context,
+    EditorViewModel vm,
+  ) async {
+    _isConfirmingExit = true;
+    final action = await showDialog<_ExitAction>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Cambios sin guardar'),
+        content: const Text(
+          'Tienes modificaciones pendientes en esta canción. ¿Deseas guardarlas antes de salir?',
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.of(dialogCtx).pop(_ExitAction.discard),
+            child: const Text(
+              'Descartar',
+              style: TextStyle(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(_ExitAction.keepEditing),
+            child: const Text('Seguir editando'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              backgroundColor: AppColors.primaryDark,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(_ExitAction.save),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    _isConfirmingExit = false;
+
+    if (!context.mounted) return;
+
+    if (action == _ExitAction.discard) {
+      Navigator.of(context).pop();
+    } else if (action == _ExitAction.save) {
+      final ok = await vm.guardarCancion();
+      if (ok && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = editorViewModelProvider(widget.cancionId);
@@ -70,70 +128,78 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.cancionId == null ? 'Nueva canción' : 'Editar canción',
-        ),
-        actions: [
-          TextButton(
-            onPressed: state.isSaving
-                ? null
-                : () async {
-                    final ok = await vm.guardarCancion();
-                    if (ok && context.mounted) {
-                      Navigator.of(context).pop();
-                    }
-                  },
-            child: const Text(
-              'Guardar',
-              style: TextStyle(
-                color: AppColors.chordAmber,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
+    return PopScope(
+      canPop: !state.isDirty && !state.isSaving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isConfirmingExit || state.isSaving) return;
+
+        await _handleUnsavedExit(context, vm);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.cancionId == null ? 'Nueva canción' : 'Editar canción',
+          ),
+          actions: [
+            TextButton(
+              onPressed: state.isSaving
+                  ? null
+                  : () async {
+                      final ok = await vm.guardarCancion();
+                      if (ok && context.mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+              child: const Text(
+                'Guardar',
+                style: TextStyle(
+                  color: AppColors.chordAmber,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Interruptor explícito Modo Letra / Modo Acordes (UI-02, RF-05, RNF-04)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: _ModeSegmentedBar(
-              modoAcordes: state.modoAcordes,
-              onSelectLetra: () => _switchMode(vm, false),
-              onSelectAcordes: () => _switchMode(vm, true),
-            ),
-          ),
-          if (state.errorMessage != null)
+          ],
+        ),
+        body: Column(
+          children: [
+            // Interruptor explícito Modo Letra / Modo Acordes (UI-02, RF-05, RNF-04)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  state.errorMessage!,
-                  style: const TextStyle(
-                    color: AppColors.danger,
-                    fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: _ModeSegmentedBar(
+                modoAcordes: state.modoAcordes,
+                onSelectLetra: () => _switchMode(vm, false),
+                onSelectAcordes: () => _switchMode(vm, true),
+              ),
+            ),
+            if (state.errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    state.errorMessage!,
+                    style: const TextStyle(
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
+            Expanded(
+              child: state.modoAcordes
+                  ? _buildModoAcordes(state, vm)
+                  : _buildModoLetra(state, vm),
             ),
-          Expanded(
-            child: state.modoAcordes
-                ? _buildModoAcordes(state, vm)
-                : _buildModoLetra(state, vm),
-          ),
-          if (state.modoAcordes && state.keyboardVisible)
-            _buildTeclado(state, vm),
-        ],
+            if (state.modoAcordes && state.keyboardVisible)
+              _buildTeclado(state, vm),
+          ],
+        ),
       ),
     );
   }

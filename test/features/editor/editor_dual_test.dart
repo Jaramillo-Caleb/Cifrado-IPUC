@@ -7,6 +7,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+Future<void> _pumpEditorWithNavHost(WidgetTester tester, AppDatabase db) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const EditorDualPage(),
+                    ),
+                  );
+                },
+                child: const Text('Abrir editor'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  await tester.tap(find.text('Abrir editor'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'CIPUC-SEC-01 / HU-05 / HU-07 / HU-08: crea canción y ancla Ranura 1 y 2',
@@ -76,6 +106,102 @@ void main() {
       expect(palabraGrande.texto, 'grande');
       expect(palabraGrande.ranura1?.acorde.formatear(), 'G');
       expect(palabraGrande.ranura2?.acorde.formatear(), 'D/F#');
+    },
+  );
+
+  testWidgets('DEF-002: sin cambios sale directo sin diálogo', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    await _pumpEditorWithNavHost(tester, db);
+    expect(find.text('Nueva canción'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cambios sin guardar'), findsNothing);
+    expect(find.text('Abrir editor'), findsOneWidget);
+  });
+
+  testWidgets(
+    'DEF-002: con cambios pide confirmación y permite Seguir editando / Descartar',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await _pumpEditorWithNavHost(tester, db);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Título de la canción'),
+        'Salmo 23',
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Cambios sin guardar'), findsOneWidget);
+
+      await tester.tap(find.text('Seguir editando'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nueva canción'), findsOneWidget);
+      expect(find.text('Salmo 23'), findsOneWidget);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Abrir editor'), findsOneWidget);
+      expect(await db.songDao.getAllSongsSummary(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'DEF-002: Guardar desde el diálogo valida y persiste antes de salir',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await _pumpEditorWithNavHost(tester, db);
+
+      // Caso inválido: letra sin título -> muestra error RF-01 y no sale
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Escribe o pega la letra de esta sección...',
+        ),
+        'Aleluya',
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nueva canción'), findsOneWidget);
+      expect(
+        find.text('Ingresa un título obligatorio para la canción.'),
+        findsOneWidget,
+      );
+      expect(await db.songDao.getAllSongsSummary(), isEmpty);
+
+      // Caso válido: agregamos título y guardamos desde el diálogo
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Título de la canción'),
+        'Aleluya',
+      );
+      await tester.pump();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+      await tester.pumpAndSettle();
+
+      final songs = await db.songDao.getAllSongsSummary();
+      expect(songs.length, 1);
+      expect(songs.first.titulo, 'Aleluya');
+      expect(find.text('Abrir editor'), findsOneWidget);
     },
   );
 }
