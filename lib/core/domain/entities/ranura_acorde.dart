@@ -1,5 +1,7 @@
 import '../value_objects/acorde_ebnf.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
+@immutable
 class RanuraAcorde {
   RanuraAcorde({
     required this.id,
