@@ -114,8 +114,6 @@ class SongContentView extends StatelessWidget {
             WordChordTile(palabra: p, modoVista: modoVista),
       ];
 
-      // Si una sección tiene varias líneas de texto sin acordes, conservamos
-      // al menos el badge de la sección si corresponde.
       return Padding(
         padding: EdgeInsets.only(top: showSectionChip ? 12 : 2, bottom: 8),
         child: Column(
@@ -133,7 +131,7 @@ class SongContentView extends StatelessWidget {
     }
 
     return Padding(
-      padding: EdgeInsets.only(top: showSectionChip ? 12 : 4, bottom: 10),
+      padding: EdgeInsets.only(top: showSectionChip ? 12 : 0, bottom: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -143,7 +141,7 @@ class SongContentView extends StatelessWidget {
           ],
           Wrap(
             spacing: 6,
-            runSpacing: 8,
+            runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               for (final palabra in linea.palabras)
