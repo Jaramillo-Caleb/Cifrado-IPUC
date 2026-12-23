@@ -46,3 +46,7 @@ app.*.map.json
 
 # SonarQube Scanner for Gradle
 .scannerwork/
+
+android/key.properties
+**/*.jks
+**/*.keystore

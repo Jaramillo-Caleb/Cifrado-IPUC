@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 /// Value Object inmutable que representa un acorde americano validado
 /// estrictamente según la gramática EBNF de CIPUC-GLO-001 (Sec. 4.1).
+@immutable
 class AcordeEbnf {
   static const Set<String> notasBaseValidas = {
     'C',
