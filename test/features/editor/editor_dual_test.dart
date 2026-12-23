@@ -296,4 +296,100 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'OBS-04 / RF-01: bloquea guardar con título vacío y muestra error',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const EditorDualPage(),
+          ),
+        ),
+      );
+
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Escribe o pega la letra de esta sección...',
+        ),
+        'Santo eres Señor',
+      );
+
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Ingresa un título obligatorio para la canción.'),
+        findsOneWidget,
+      );
+      expect(await db.songDao.getAllSongsSummary(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'OBS-04 / RF-06: crea línea [Instrumental] con secuencia de acordes en UI',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const EditorDualPage(),
+          ),
+        ),
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Título de la canción'),
+        'Adoración Instrumental',
+      );
+
+      // Abrir diálogo de nueva sección y elegir [Instrumental]
+      await tester.tap(find.text('Sección'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('[Instrumental]'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Agregar sección'));
+      await tester.pumpAndSettle();
+
+      // Tocar la caja instrumental en Modo Letra para ir directo al teclado
+      await tester.tap(
+        find.text('Toca para agregar acordes instrumentales...'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('[Instrumental] Instr.'), findsNWidgets(2));
+
+      // Insertar G y luego + Acorde -> D
+      await tester.tap(find.text('G'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ Acorde'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('D'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Listo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+
+      final songs = await db.songDao.getAllSongsSummary();
+      expect(songs.length, 1);
+      final loaded = await db.songDao.getSongById(songs.first.id);
+      final instrLine = loaded!.lineas.singleWhere((l) => l.esInstrumental());
+      expect(instrLine.etiquetaSeccion, 'Instrumental');
+      expect(instrLine.acordesInstr.map((a) => a.acorde.formatear()).toList(), [
+        'G',
+        'D',
+      ]);
+    },
+  );
 }

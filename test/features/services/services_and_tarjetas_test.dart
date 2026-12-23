@@ -11,6 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:cifrado_ipuc/core/data/database/app_database.dart';
+import 'package:cifrado_ipuc/core/data/repositories/song_repository.dart';
+import 'package:cifrado_ipuc/features/editor/presentation/editor_dual_page.dart';
+import 'package:drift/native.dart';
+
 class _FakeServiceRepository implements ServiceRepository {
   _FakeServiceRepository(List<Servicio> initial)
     : _servicios = List.of(initial);
@@ -126,36 +131,63 @@ Cancion _buildSong(Uuid uuid, String titulo, String acorde, String palabra) {
 void main() {
   const uuid = Uuid();
 
-  testWidgets('HU-09: ServiciosPage crea y elimina servicio', (tester) async {
-    final fakeSrvRepo = _FakeServiceRepository(const []);
-    addTearDown(fakeSrvRepo.dispose);
+  testWidgets(
+    'HU-09 / OBS-01: ServiciosPage crea, renombra y elimina servicio',
+    (tester) async {
+      final fakeSrvRepo = _FakeServiceRepository(const []);
+      addTearDown(fakeSrvRepo.dispose);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [serviceRepositoryProvider.overrideWithValue(fakeSrvRepo)],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const ServiciosPage(),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [serviceRepositoryProvider.overrideWithValue(fakeSrvRepo)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const ServiciosPage(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Aún no tienes servicios'), findsOneWidget);
+      expect(find.text('Aún no tienes servicios'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Vigilia de Alabanza');
-    await tester.tap(find.widgetWithText(FilledButton, 'Crear'));
-    await tester.pumpAndSettle();
+      // 1. Crear servicio
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Vigilia de Alabanza');
+      await tester.tap(find.widgetWithText(FilledButton, 'Crear'));
+      await tester.pumpAndSettle();
 
-    // Regresar del editor abierto automáticamente
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+      // Regresar del editor abierto automáticamente
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
-    expect(find.text('Vigilia de Alabanza'), findsOneWidget);
-    expect(find.text('0 canciones · Hoy'), findsOneWidget);
-  });
+      expect(find.text('Vigilia de Alabanza'), findsOneWidget);
+      expect(find.text('0 canciones · Hoy'), findsOneWidget);
+
+      // 2. Renombrar servicio (OBS-01)
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Renombrar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Vigilia Juvenil');
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vigilia Juvenil'), findsOneWidget);
+      expect(find.text('Vigilia de Alabanza'), findsNothing);
+
+      // 3. Eliminar servicio
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vigilia Juvenil'), findsNothing);
+      expect(find.text('Aún no tienes servicios'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'CIPUC-SEC-02 / HU-11 / HU-12: Swipe entre tarjetas, 4 modos y salto directo',
@@ -242,6 +274,75 @@ void main() {
       await tester.tap(find.text('Letra + acordes'));
       await tester.pumpAndSettle();
       expect(find.text('Cristo'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'OBS-04 / RF-03: editar Canción Base en EditorDualPage propaga cambios a TarjetasLivePage',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final songRepo = SongRepository(db.songDao);
+      final srvRepo = ServiceRepository(db.serviceDao);
+
+      final song = _buildSong(uuid, 'Cántico Antiguo', 'G', 'Aleluya');
+      await songRepo.guardarCancion(song);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final srv = Servicio(
+        id: uuid.v4(),
+        nombre: 'Culto Dominical',
+        createdAt: now,
+        updatedAt: now,
+      ).agregarCancion(itemId: uuid.v4(), cancion: song);
+      await srvRepo.guardarServicio(srv);
+
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            navigatorKey: navKey,
+            theme: AppTheme.light(),
+            home: TarjetasLivePage(servicioId: srv.id),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cántico Antiguo'), findsOneWidget);
+      expect(find.text('Aleluya'), findsOneWidget);
+
+      // Navegamos al EditorDualPage para modificar la Canción Base
+      navKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => EditorDualPage(cancionId: song.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Título de la canción'),
+        'Cántico Renovado',
+      );
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Escribe o pega la letra de esta sección...',
+        ),
+        'Gloria',
+      );
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+
+      // Al volver a TarjetasLivePage, el stream reactivo refleja los cambios
+      expect(find.text('Cántico Renovado'), findsOneWidget);
+      expect(find.text('Gloria'), findsOneWidget);
+      expect(find.text('Cántico Antiguo'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 }
