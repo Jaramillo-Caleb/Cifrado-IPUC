@@ -192,7 +192,7 @@ class WordChordTile extends StatelessWidget {
   Widget _wrapInteractive(Widget child) {
     if (!interactive || onTap == null) return child;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48, minWidth: 32),
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),

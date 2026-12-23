@@ -204,4 +204,96 @@ void main() {
       expect(find.text('Abrir editor'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'DEF-003 / RNF-04: objetivos táctiles >= 48x48 dp en Modo Acordes y Teclado',
+    (tester) async {
+      final semanticsHandle = tester.ensureSemantics();
+
+      try {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              home: const EditorDualPage(),
+            ),
+          ),
+        );
+
+        // Agregamos palabras cortas ("a", "es") y una sección Instrumental
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Título de la canción'),
+          'Prueba Accesibilidad',
+        );
+        await tester.enterText(
+          find.widgetWithText(
+            TextField,
+            'Escribe o pega la letra de esta sección...',
+          ),
+          'a es',
+        );
+        await tester.tap(find.text('Sección'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('[Instrumental]'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Agregar sección'));
+        await tester.pumpAndSettle();
+
+        // Pasamos a Modo Acordes y agregamos acorde instrumental Esus2
+        await tester.tap(find.text('Modo Acordes'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Toca aquí para insertar acordes...'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('E'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('sus2'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Listo'));
+        await tester.pumpAndSettle();
+
+        // Verificamos tamaño >= 48x48 dp en palabras cortas y chip instrumental
+        for (final label in const ['a', 'es', 'Esus2']) {
+          final inkWell = find
+              .ancestor(of: find.text(label), matching: find.byType(InkWell))
+              .first;
+          final size = tester.getSize(inkWell);
+          expect(
+            size.width,
+            greaterThanOrEqualTo(48),
+            reason: '"$label" debe tener ancho táctil >= 48 dp',
+          );
+          expect(
+            size.height,
+            greaterThanOrEqualTo(48),
+            reason: '"$label" debe tener alto táctil >= 48 dp',
+          );
+        }
+
+        // Abrimos teclado sobre palabra corta y verificamos Ranura 1 y Ranura 2
+        await tester.tap(find.text('a'));
+        await tester.pumpAndSettle();
+
+        for (final slotLabel in const ['Ranura 1', 'Ranura 2']) {
+          final slotInkWell = find
+              .ancestor(
+                of: find.text(slotLabel),
+                matching: find.byType(InkWell),
+              )
+              .first;
+          final size = tester.getSize(slotInkWell);
+          expect(size.width, greaterThanOrEqualTo(48));
+          expect(size.height, greaterThanOrEqualTo(48));
+        }
+
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      } finally {
+        semanticsHandle.dispose();
+      }
+    },
+  );
 }

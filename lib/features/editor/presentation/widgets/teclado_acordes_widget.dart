@@ -261,44 +261,58 @@ class _TecladoAcordesWidgetState extends State<TecladoAcordesWidget> {
           if (widget.isInstrumental) ...[
             const SizedBox(height: 8),
             SizedBox(
-              height: 48,
+              height: 52,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
                   for (var i = 0; i < widget.instrumentalChords.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(
-                          widget.instrumentalChords[i].acorde.formatear(),
-                          style: TextStyle(
-                            color: widget.selectedInstrumentalIdx == i
-                                ? Colors.white
-                                : AppColors.keyHighlightText,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
-                        selected: widget.selectedInstrumentalIdx == i,
-                        selectedColor: AppColors.keyAccent,
-                        backgroundColor: AppColors.keySurface,
-                        side: BorderSide.none,
-                        onSelected: (_) =>
-                            widget.onSelectInstrumentalIndex?.call(i),
+                        child: ChoiceChip(
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          label: Text(
+                            widget.instrumentalChords[i].acorde.formatear(),
+                            style: TextStyle(
+                              color: widget.selectedInstrumentalIdx == i
+                                  ? Colors.white
+                                  : AppColors.keyHighlightText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          selected: widget.selectedInstrumentalIdx == i,
+                          selectedColor: AppColors.keyAccent,
+                          backgroundColor: AppColors.keySurface,
+                          side: BorderSide.none,
+                          onSelected: (_) =>
+                              widget.onSelectInstrumentalIndex?.call(i),
+                        ),
                       ),
                     ),
-                  ActionChip(
-                    avatar: const Icon(
-                      Icons.add,
-                      size: 16,
-                      color: Colors.white,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
-                    label: const Text(
-                      'Nuevo',
-                      style: TextStyle(color: Colors.white),
+                    child: ActionChip(
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      avatar: const Icon(
+                        Icons.add,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                      label: const Text(
+                        'Nuevo',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      backgroundColor: AppColors.keySurface,
+                      side: const BorderSide(color: AppColors.keyAccent),
+                      onPressed: widget.onAddInstrumentalSlot,
                     ),
-                    backgroundColor: AppColors.keySurface,
-                    side: const BorderSide(color: AppColors.keyAccent),
-                    onPressed: widget.onAddInstrumentalSlot,
                   ),
                 ],
               ),
@@ -467,23 +481,26 @@ class _SlotPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
       child: Material(
         color: active ? AppColors.keyAccent : AppColors.keySurface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: enabled
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.35),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: enabled
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.35),
+                ),
               ),
             ),
           ),
