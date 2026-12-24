@@ -1,5 +1,7 @@
 import 'cancion.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
+@immutable
 class ServicioItem {
   ServicioItem({
     required this.id,
