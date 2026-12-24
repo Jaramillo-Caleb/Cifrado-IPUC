@@ -64,6 +64,7 @@ class EditorState {
     required this.createdAt,
     this.isLoading = false,
     this.isSaving = false,
+    this.isDirty = false,
     this.modoAcordes = false,
     this.palabraActivaId,
     this.lineaInstrActivaId,
@@ -80,6 +81,7 @@ class EditorState {
   final int createdAt;
   final bool isLoading;
   final bool isSaving;
+  final bool isDirty;
   final bool modoAcordes;
   final String? palabraActivaId;
   final String? lineaInstrActivaId;
@@ -116,6 +118,7 @@ class EditorState {
     bool? isPersistedInDb,
     bool? isLoading,
     bool? isSaving,
+    bool? isDirty,
     bool? modoAcordes,
     String? palabraActivaId,
     bool clearPalabraActiva = false,
@@ -136,6 +139,7 @@ class EditorState {
       createdAt: createdAt,
       isLoading: isLoading ?? this.isLoading,
       isSaving: isSaving ?? this.isSaving,
+      isDirty: isDirty ?? this.isDirty,
       modoAcordes: modoAcordes ?? this.modoAcordes,
       palabraActivaId: clearPalabraActiva
           ? null
@@ -235,7 +239,6 @@ List<LineaEtiquetada> reconciliarSeccionTexto({
       if (wIdx < prevWords.length && prevWords[wIdx].texto == token) {
         match = prevWords[wIdx];
       } else {
-        // Búsqueda cercana para tolerar inserción/borrado de una palabra antes
         for (final candidate in prevWords) {
           if (candidate.texto == token &&
               !palabras.any((already) => already.id == candidate.id)) {

@@ -1,7 +1,9 @@
 import '../enums/domain_enums.dart';
 import 'acorde_instrumental.dart';
 import 'palabra.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
+@immutable
 class LineaEtiquetada {
   LineaEtiquetada({
     required this.id,

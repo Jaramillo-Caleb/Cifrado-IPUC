@@ -1,5 +1,7 @@
 import 'ranura_acorde.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
+@immutable
 class Palabra {
   Palabra({
     required this.id,

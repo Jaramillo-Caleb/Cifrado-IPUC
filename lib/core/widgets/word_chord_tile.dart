@@ -36,7 +36,10 @@ class WordChordTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveLyricStyle =
+    final baseDefaultStyle = DefaultTextStyle.of(context).style;
+    final systemBold = MediaQuery.boldTextOf(context);
+
+    final rawLyricStyle =
         lyricStyle ??
         const TextStyle(
           fontSize: 16,
@@ -45,7 +48,15 @@ class WordChordTile extends StatelessWidget {
           fontWeight: FontWeight.w400,
         );
 
-    final effectiveChordStyle =
+    final effectiveLyricStyle = baseDefaultStyle
+        .merge(rawLyricStyle)
+        .copyWith(
+          fontWeight: (isSelected || systemBold)
+              ? FontWeight.w700
+              : rawLyricStyle.fontWeight,
+        );
+
+    final rawChordStyle =
         chordStyle ??
         const TextStyle(
           fontSize: 14,
@@ -53,6 +64,8 @@ class WordChordTile extends StatelessWidget {
           color: AppColors.chordAmber,
           fontWeight: FontWeight.w700,
         );
+
+    final effectiveChordStyle = baseDefaultStyle.merge(rawChordStyle);
 
     if (modoVista == ModoVista.soloLetra) {
       return _wrapInteractive(Text(palabra.texto, style: effectiveLyricStyle));
@@ -77,35 +90,75 @@ class WordChordTile extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final textScaler = MediaQuery.textScalerOf(context);
-
-        final wordWidth = _measureTextWidth(
-          palabra.texto,
-          effectiveLyricStyle,
-          textScaler,
-        );
-        final c1Width = c1 == null
-            ? 0.0
-            : _measureTextWidth(c1, effectiveChordStyle, textScaler);
-        final c2Width = c2 == null
-            ? 0.0
-            : _measureTextWidth(c2, effectiveChordStyle, textScaler);
-
-        final chordsRowWidth = (c1 != null && c2 != null)
-            ? c1Width + _minSlotGap + c2Width
-            : c1Width + c2Width;
-
+        final horizontalPad = interactive ? 12.0 : 0.0;
         final maxAvailable = constraints.hasBoundedWidth
-            ? constraints.maxWidth
+            ? math.max(0.0, constraints.maxWidth - horizontalPad)
             : double.infinity;
-        final tileWidth = math.min(
-          math.max(wordWidth, chordsRowWidth),
-          maxAvailable,
-        );
 
         final showChordRow = c1 != null || c2 != null || reserveChordRowSpace;
         final chordRowHeight = _measureLineHeight(
           effectiveChordStyle,
           textScaler,
+        );
+
+        Widget buildChordSlot(String chord, Alignment alignment) {
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: alignment,
+            child: Text(
+              chord,
+              style: effectiveChordStyle,
+              softWrap: false,
+              maxLines: 1,
+            ),
+          );
+        }
+
+        final Widget chordRow;
+        if (!showChordRow) {
+          chordRow = const SizedBox.shrink();
+        } else if (c1 == null && c2 == null) {
+          chordRow = SizedBox(height: chordRowHeight);
+        } else if (c1 != null && c2 == null) {
+          chordRow = ConstrainedBox(
+            constraints: BoxConstraints(minHeight: chordRowHeight),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: buildChordSlot(c1, Alignment.centerLeft),
+            ),
+          );
+        } else if (c1 == null && c2 != null) {
+          chordRow = ConstrainedBox(
+            constraints: BoxConstraints(minHeight: chordRowHeight),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: buildChordSlot(c2, Alignment.centerRight),
+            ),
+          );
+        } else {
+          chordRow = ConstrainedBox(
+            constraints: BoxConstraints(minHeight: chordRowHeight),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: buildChordSlot(c1!, Alignment.centerLeft)),
+                const SizedBox(width: _minSlotGap),
+                Flexible(child: buildChordSlot(c2!, Alignment.centerRight)),
+              ],
+            ),
+          );
+        }
+
+        final lyricWidget = FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            palabra.texto,
+            style: effectiveLyricStyle,
+            softWrap: false,
+            maxLines: 1,
+          ),
         );
 
         final tile = Container(
@@ -119,57 +172,14 @@ class WordChordTile extends StatelessWidget {
                   border: Border.all(color: AppColors.chordAmber, width: 1.5),
                 )
               : null,
-          child: SizedBox(
-            width: tileWidth,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showChordRow)
-                  SizedBox(
-                    height: chordRowHeight,
-                    width: tileWidth,
-                    child: (c1 == null && c2 == null)
-                        ? const SizedBox.shrink()
-                        : Row(
-                            mainAxisAlignment: c1 != null && c2 != null
-                                ? MainAxisAlignment.spaceBetween
-                                : (c1 != null
-                                      ? MainAxisAlignment.start
-                                      : MainAxisAlignment.end),
-                            children: [
-                              if (c1 != null)
-                                Flexible(
-                                  child: Text(
-                                    c1,
-                                    style: effectiveChordStyle,
-                                    overflow: TextOverflow.visible,
-                                    softWrap: false,
-                                  ),
-                                ),
-                              if (c1 != null && c2 != null)
-                                const SizedBox(width: _minSlotGap),
-                              if (c2 != null)
-                                Flexible(
-                                  child: Text(
-                                    c2,
-                                    style: effectiveChordStyle,
-                                    overflow: TextOverflow.visible,
-                                    softWrap: false,
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
-                Text(
-                  palabra.texto,
-                  style: effectiveLyricStyle.copyWith(
-                    fontWeight: isSelected
-                        ? FontWeight.w700
-                        : effectiveLyricStyle.fontWeight,
-                  ),
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxAvailable),
+            child: IntrinsicWidth(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [if (showChordRow) chordRow, lyricWidget],
+              ),
             ),
           ),
         );
@@ -182,7 +192,7 @@ class WordChordTile extends StatelessWidget {
   Widget _wrapInteractive(Widget child) {
     if (!interactive || onTap == null) return child;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48, minWidth: 32),
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
@@ -193,20 +203,6 @@ class WordChordTile extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  double _measureTextWidth(
-    String text,
-    TextStyle style,
-    TextScaler textScaler,
-  ) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: textScaler,
-      maxLines: 1,
-    )..layout();
-    return painter.width.ceilToDouble();
   }
 
   double _measureLineHeight(TextStyle style, TextScaler textScaler) {

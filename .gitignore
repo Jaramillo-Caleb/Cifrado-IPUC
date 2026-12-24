@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# SonarQube Scanner for Gradle
+.scannerwork/
+
+android/key.properties
+**/*.jks
+**/*.keystore
+.vscode/

@@ -1,6 +1,8 @@
 import '../enums/domain_enums.dart';
 import 'linea_etiquetada.dart';
+import 'package:flutter/foundation.dart' show immutable;
 
+@immutable
 class Cancion {
   Cancion({
     required this.id,

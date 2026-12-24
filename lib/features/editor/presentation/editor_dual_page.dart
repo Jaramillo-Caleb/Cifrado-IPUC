@@ -8,6 +8,8 @@ import '../viewmodel/editor_state.dart';
 import '../viewmodel/editor_viewmodel.dart';
 import 'widgets/teclado_acordes_widget.dart';
 
+enum _ExitAction { discard, keepEditing, save }
+
 class EditorDualPage extends ConsumerStatefulWidget {
   const EditorDualPage({super.key, this.cancionId});
 
@@ -21,6 +23,7 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
   final TextEditingController _tituloCtrl = TextEditingController();
   final Map<String, TextEditingController> _sectionCtrls = {};
   bool _controllersSeeded = false;
+  bool _isConfirmingExit = false;
 
   @override
   void dispose() {
@@ -58,6 +61,61 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
     vm.cambiarModo(modoAcordes: toAcordes);
   }
 
+  Future<void> _handleUnsavedExit(
+    BuildContext context,
+    EditorViewModel vm,
+  ) async {
+    _isConfirmingExit = true;
+    final action = await showDialog<_ExitAction>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Cambios sin guardar'),
+        content: const Text(
+          'Tienes modificaciones pendientes en esta canción. ¿Deseas guardarlas antes de salir?',
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => Navigator.of(dialogCtx).pop(_ExitAction.discard),
+            child: const Text(
+              'Descartar',
+              style: TextStyle(
+                color: AppColors.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(_ExitAction.keepEditing),
+            child: const Text('Seguir editando'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              backgroundColor: AppColors.primaryDark,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(_ExitAction.save),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    _isConfirmingExit = false;
+
+    if (!context.mounted) return;
+
+    if (action == _ExitAction.discard) {
+      Navigator.of(context).pop();
+    } else if (action == _ExitAction.save) {
+      final ok = await vm.guardarCancion();
+      if (ok && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = editorViewModelProvider(widget.cancionId);
@@ -70,70 +128,78 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.cancionId == null ? 'Nueva canción' : 'Editar canción',
-        ),
-        actions: [
-          TextButton(
-            onPressed: state.isSaving
-                ? null
-                : () async {
-                    final ok = await vm.guardarCancion();
-                    if (ok && context.mounted) {
-                      Navigator.of(context).pop();
-                    }
-                  },
-            child: const Text(
-              'Guardar',
-              style: TextStyle(
-                color: AppColors.chordAmber,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
+    return PopScope(
+      canPop: !state.isDirty && !state.isSaving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isConfirmingExit || state.isSaving) return;
+
+        await _handleUnsavedExit(context, vm);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.cancionId == null ? 'Nueva canción' : 'Editar canción',
+          ),
+          actions: [
+            TextButton(
+              onPressed: state.isSaving
+                  ? null
+                  : () async {
+                      final ok = await vm.guardarCancion();
+                      if (ok && context.mounted) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+              child: const Text(
+                'Guardar',
+                style: TextStyle(
+                  color: AppColors.chordAmber,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Interruptor explícito Modo Letra / Modo Acordes (UI-02, RF-05, RNF-04)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: _ModeSegmentedBar(
-              modoAcordes: state.modoAcordes,
-              onSelectLetra: () => _switchMode(vm, false),
-              onSelectAcordes: () => _switchMode(vm, true),
-            ),
-          ),
-          if (state.errorMessage != null)
+          ],
+        ),
+        body: Column(
+          children: [
+            // Interruptor explícito Modo Letra / Modo Acordes (UI-02, RF-05, RNF-04)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  state.errorMessage!,
-                  style: const TextStyle(
-                    color: AppColors.danger,
-                    fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: _ModeSegmentedBar(
+                modoAcordes: state.modoAcordes,
+                onSelectLetra: () => _switchMode(vm, false),
+                onSelectAcordes: () => _switchMode(vm, true),
+              ),
+            ),
+            if (state.errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    state.errorMessage!,
+                    style: const TextStyle(
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
+            Expanded(
+              child: state.modoAcordes
+                  ? _buildModoAcordes(state, vm)
+                  : _buildModoLetra(state, vm),
             ),
-          Expanded(
-            child: state.modoAcordes
-                ? _buildModoAcordes(state, vm)
-                : _buildModoLetra(state, vm),
-          ),
-          if (state.modoAcordes && state.keyboardVisible)
-            _buildTeclado(state, vm),
-        ],
+            if (state.modoAcordes && state.keyboardVisible)
+              _buildTeclado(state, vm),
+          ],
+        ),
       ),
     );
   }
@@ -342,8 +408,8 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
                               ),
                             )
                           : Wrap(
-                              spacing: 12,
-                              runSpacing: 6,
+                              spacing: 4,
+                              runSpacing: 4,
                               children: [
                                 for (
                                   var i = 0;
@@ -354,33 +420,55 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
                                           .length;
                                   i++
                                 )
-                                  GestureDetector(
-                                    onTap: () =>
-                                        vm.seleccionarLineaInstrumental(
-                                          sec.lineaInstrumental!.id,
-                                          acordeIndex: i,
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
+                                    ),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () =>
+                                          vm.seleccionarLineaInstrumental(
+                                            sec.lineaInstrumental!.id,
+                                            acordeIndex: i,
+                                          ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 12,
                                         ),
-                                    child: Text(
-                                      sec
-                                          .lineaInstrumental!
-                                          .acordesInstr[i]
-                                          .acorde
-                                          .formatear(),
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color:
-                                            state.lineaInstrActivaId ==
-                                                    sec.lineaInstrumental!.id &&
-                                                state.acordeInstrActivoIdx == i
-                                            ? AppColors.primaryDark
-                                            : AppColors.chordAmber,
-                                        decoration:
-                                            state.lineaInstrActivaId ==
-                                                    sec.lineaInstrumental!.id &&
-                                                state.acordeInstrActivoIdx == i
-                                            ? TextDecoration.underline
-                                            : null,
+                                        child: Center(
+                                          widthFactor: 1,
+                                          child: Text(
+                                            sec
+                                                .lineaInstrumental!
+                                                .acordesInstr[i]
+                                                .acorde
+                                                .formatear(),
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                              color:
+                                                  state.lineaInstrActivaId ==
+                                                          sec
+                                                              .lineaInstrumental!
+                                                              .id &&
+                                                      state.acordeInstrActivoIdx ==
+                                                          i
+                                                  ? AppColors.primaryDark
+                                                  : AppColors.chordAmber,
+                                              decoration:
+                                                  state.lineaInstrActivaId ==
+                                                          sec
+                                                              .lineaInstrumental!
+                                                              .id &&
+                                                      state.acordeInstrActivoIdx ==
+                                                          i
+                                                  ? TextDecoration.underline
+                                                  : null,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -480,6 +568,7 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
 
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -487,73 +576,83 @@ class _EditorDualPageState extends ConsumerState<EditorDualPage> {
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Nueva sección',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final tag in kEtiquetasSeccionFormales)
-                        ChoiceChip(
-                          label: Text('[$tag]'),
-                          selected: selectedTag == tag,
-                          onSelected: (_) {
-                            setSheetState(() {
-                              selectedTag = tag;
-                              if (tag == 'Intro' || tag == 'Instrumental') {
-                                selectedTipo = TipoLinea.instrumental;
-                              }
-                            });
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SegmentedButton<TipoLinea>(
-                    segments: const [
-                      ButtonSegment(
-                        value: TipoLinea.texto,
-                        label: Text('Con letra'),
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  20,
+                  20,
+                  28 + MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Nueva sección',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
                       ),
-                      ButtonSegment(
-                        value: TipoLinea.instrumental,
-                        label: Text('Solo instrumental'),
-                      ),
-                    ],
-                    selected: {selectedTipo},
-                    onSelectionChanged: (set) {
-                      setSheetState(() => selectedTipo = set.first);
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: () {
-                        vm.agregarSeccion(
-                          etiqueta: selectedTag,
-                          tipo: selectedTipo,
-                        );
-                        Navigator.of(sheetCtx).pop();
-                      },
-                      child: const Text('Agregar sección'),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final tag in kEtiquetasSeccionFormales)
+                          ChoiceChip(
+                            label: Text('[$tag]'),
+                            selected: selectedTag == tag,
+                            onSelected: (_) {
+                              setSheetState(() {
+                                selectedTag = tag;
+                                if (tag == 'Intro' || tag == 'Instrumental') {
+                                  selectedTipo = TipoLinea.instrumental;
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    SegmentedButton<TipoLinea>(
+                      segments: const [
+                        ButtonSegment(
+                          value: TipoLinea.texto,
+                          label: Text('Con letra'),
+                        ),
+                        ButtonSegment(
+                          value: TipoLinea.instrumental,
+                          label: Text('Solo instrumental'),
+                        ),
+                      ],
+                      selected: {selectedTipo},
+                      onSelectionChanged: (set) {
+                        setSheetState(() => selectedTipo = set.first);
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primaryDark,
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () {
+                          vm.agregarSeccion(
+                            etiqueta: selectedTag,
+                            tipo: selectedTipo,
+                          );
+                          Navigator.of(sheetCtx).pop();
+                        },
+                        child: const Text('Agregar sección'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
