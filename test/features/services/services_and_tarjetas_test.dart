@@ -315,9 +315,11 @@ void main() {
       expect(find.text('Aleluya'), findsOneWidget);
 
       // Navegamos al EditorDualPage para modificar la Canción Base
-      navKey.currentState!.push(
-        MaterialPageRoute<void>(
-          builder: (_) => EditorDualPage(cancionId: song.id),
+      unawaited(
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => EditorDualPage(cancionId: song.id),
+          ),
         ),
       );
       await tester.pumpAndSettle();
